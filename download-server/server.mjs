@@ -46,7 +46,7 @@ const server=http.createServer(async(req,res)=>{
     res.setHeader('Access-Control-Allow-Headers','Content-Type');
   } else if(origin) { return json(res,403,{error:'Origin not allowed.'}); }
   if(req.method==='OPTIONS'){res.writeHead(204);return res.end()}
-  if(req.url==='/health'&&req.method==='GET')return json(res,200,{ok:true,configured:approved.size>0});
+  if(req.url==='/health'&&req.method==='GET')return json(res,200,{ok:true,allowlistEnabled:approved.size>0});
   if(req.url!=='/download'||req.method!=='POST')return json(res,404,{error:'Not found.'});
   if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json(res,415,{error:'JSON required.'});
   if(busy||Date.now()-lastStart<5000)return json(res,429,{error:'Server busy. Try again shortly.'});

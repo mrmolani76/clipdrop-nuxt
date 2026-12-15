@@ -1,24 +1,31 @@
-# ClipDrop — Nuxt 4 / Vue 3
+# ClipDrop — local Docker edition
+Nuxt 4 / Vue 3 frontend and a private Node.js download worker using yt-dlp and FFmpeg. No Tunelio, paid API, API key, database, VPS or Vercel deployment is required.
 
-Nuxt media preview and converter with Tunelio integration. No separate VPS is required for this path. Local and direct media conversion still uses FFmpeg WebAssembly.
+## Run on Ubuntu
+Install Docker Engine and the Compose plugin, then from this repository:
+```bash
+docker compose up -d --build
+docker compose ps
+```
+Open http://localhost:3000 (or http://127.0.0.1:3000). The first build installs dependencies and requires internet access. For downloads, internet access is still required.
 
-## Local development
-Node.js 22, then `npm install` and `npm run dev`.
+Paste an authorized YouTube video URL, choose MP4 (360p, 480p, 720p) or MP3 (128/192/320 kbps), confirm permission, and click the main download button. Once conversion and transfer finish, click the resulting Download link to save the file. Local file and direct URL conversion remain available.
 
-## Vercel
-Import the GitHub repo using the Nuxt preset and Node.js 22. Set the following **server-side** environment variables in Settings > Environment Variables, then redeploy:
+## Architecture and limits
+Browser -> local Nuxt API -> private Docker worker -> yt-dlp / FFmpeg -> streamed file -> browser.
+Only port 3000 is bound to 127.0.0.1; worker port 8080 is not published. The Nuxt download endpoint also checks the local Host and Origin. Do not expose this configuration to the internet; it is intended for personal local use. The worker is implemented with Node's built-in HTTP server, not Express.
 
-- `NUXT_TUNELIO_API_KEY`: your private Tunelio API key. Never prefix with NUXT_PUBLIC or commit it.
-- `NUXT_APPROVED_VIDEO_IDS` (optional): comma-separated video IDs to restrict downloads. Delete this variable or leave it empty to accept any valid video ID with the user's authorization confirmation. Only retrieve content when expressly authorized by YouTube and the relevant rights holders.
+No video ID configuration is required by default; an optional APPROVED_VIDEO_IDS comma-separated allowlist in a local .env restricts it. Only retrieve content when YouTube and the rights holders authorize downloading. This does not bypass DRM, login, or access controls. Source restrictions and format availability may prevent downloads.
 
-Preview and local conversion do not require a key. Remove the old NUXT_PUBLIC_DOWNLOAD_API_BASE if previously configured; it is no longer used. The legacy Docker worker folder is retained for reference, not called by this frontend.
+One concurrent job, five-second cooldown, maximum source duration 10 minutes, 100 MiB output cap, 180-second worker timeout, temporary 350 MiB filesystem. Temporary output is removed after the response. Browser saves the final file to the selected download location. The selected video resolution is an upper bound; actual quality depends on the source. Update the worker image if the upstream downloader changes.
 
-## Download
-Paste an authorized YouTube URL, choose MP4 (360/480/720p) or MP3 (provider bitrate), confirm authorization, create the link, and click Download. Actual resolution may be capped by the provider. The Vercel endpoint calls Tunelio /create, returning only validated signed-link metadata. The browser downloads from the provider; media bytes do not transit Vercel. Links expire and should not be shared. Each successful create uses 10 credits; preview uses public oEmbed instead of paid metadata. Do not repeatedly click to regenerate a link.
-
-Provider docs: https://developers.tunelio.dev/docs/
-
-The optional approval list and authorization checkbox are not user authentication. With no allowlist, anyone able to access the endpoint can consume API credits for arbitrary video IDs. Use Vercel deployment protection for private testing, and add authentication and persistent rate limits or spending caps before opening paid downloads to the public.
+## Logs and stop
+```bash
+docker compose logs -f web download
+docker compose down
+docker compose build --no-cache download
+docker compose up -d
+```
 
 ## Verification
-Run `npm test`, `npm run build`, then test an approved video in both formats. This integration has not been tested against live provider credentials or a production build. No API key is included in source.
+`npm test` runs URL, output argument, and worker validation tests. Build and run Docker Compose to test a short authorized source in both formats. The actual Docker build and live media download were not verified in the editing environment. The old Vercel configuration remains usable for preview and browser conversion, but the local download endpoint is disabled there without a local worker. Do not publish the local worker.

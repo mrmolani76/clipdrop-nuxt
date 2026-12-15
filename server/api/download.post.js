@@ -1,22 +1,39 @@
-import { validateDownload, parseLink, providerError } from '../../shared/tunelio.mjs'
-export default defineEventHandler(async (event) => {
-  setResponseHeader(event, 'Cache-Control', 'no-store')
-  const config = useRuntimeConfig(event)
-  if (!config.tunelioApiKey) throw createError({statusCode:503,statusMessage:'Download API is not configured.'})
-  const input = await readBody(event)
-  let query
-  try { query = validateDownload(input, config.approvedVideoIds) }
-  catch (e) { throw createError({statusCode:e.status || 400,statusMessage:e.message}) }
-  // Never send the secret or upstream error body back to the client.
-  let data
+import { Readable } from 'node:stream'
+const allowedHosts = new Set(['localhost:3000','127.0.0.1:3000'])
+export default defineEventHandler(async event => {
+  setResponseHeader(event,'Cache-Control','no-store')
+  const config=useRuntimeConfig(event)
+  if(!config.downloadWorkerUrl)throw createError({statusCode:503,statusMessage:'Local download worker is not configured. Start Docker Compose.'})
+  const host=getRequestHeader(event,'host')
+  const origin=getRequestHeader(event,'origin')
+  if(!allowedHosts.has(host)||(origin && origin!=='http://'+host))throw createError({statusCode:403,statusMessage:'Downloads are available only on the local computer.'})
+  if(!/^application\/json(?:;|$)/i.test(getRequestHeader(event,'content-type')||''))throw createError({statusCode:415,statusMessage:'JSON required.'})
+  const raw=await readRawBody(event)
+  if(!raw||Buffer.byteLength(raw)>4096)throw createError({statusCode:400,statusMessage:'Invalid download request.'})
+  const controller=new AbortController()
+  const close=()=>controller.abort()
+  event.node.res.once('close',close)
+  const timer=setTimeout(close,210000)
+  const cleanup=()=>{clearTimeout(timer);event.node.res.removeListener('close',close)}
   try {
-    data = await $fetch('https://tunelio.dev/create', {
-      method:'GET', query, headers:{Authorization:'Bearer '+config.tunelioApiKey, Accept:'application/json'}, retry:0, timeout:20000
-    })
-  } catch (e) {
-    const failure=providerError(e.statusCode || e.response?.status)
-    throw createError({statusCode:failure.status,statusMessage:failure.message})
-  }
-  try { return parseLink(data, input.format) }
-  catch { throw createError({statusCode:502,statusMessage:'Provider returned an invalid download link.'}) }
+    let res
+    try {
+      res=await fetch(config.downloadWorkerUrl.replace(/\/$/,'')+'/download',{method:'POST',headers:{'Content-Type':'application/json'},body:raw,signal:controller.signal,redirect:'error'})
+    } catch { throw createError({statusCode:502,statusMessage:'Local download worker is unavailable or timed out.'}) }
+    if(!res.ok){
+      const data=await res.json().catch(()=>null)
+      throw createError({statusCode:res.status,statusMessage:typeof data?.error==='string'?data.error:'Local download failed.'})
+    }
+    const type=res.headers.get('content-type')
+    const length=Number(res.headers.get('content-length'))
+    if(!res.body||!['audio/mpeg','video/mp4'].includes(type)||!Number.isSafeInteger(length)||length<=0||length>100*1024*1024){
+      await res.body?.cancel()
+      throw createError({statusCode:502,statusMessage:'Invalid media response from local worker.'})
+    }
+    setResponseHeader(event,'Content-Type',type)
+    setResponseHeader(event,'Content-Length',String(length))
+    setResponseHeader(event,'X-Content-Type-Options','nosniff')
+    const stream=Readable.fromWeb(res.body)
+    try { return await sendStream(event,stream) } finally {stream.destroy()}
+  } finally {cleanup();controller.abort()}
 })

@@ -11,3 +11,8 @@ test('canonical URL and bounded single-video settings',()=>{
  assert.ok(args.includes('--no-playlist'));assert.ok(args.includes('--max-filesize'));assert.equal(args.at(-1),'https://www.youtube.com/watch?v='+id);
  assert.ok(args.some(s=>s.includes('height<=720')));
 });
+
+test('local mode permits valid authorized IDs without manual configuration',()=>{
+ assert.equal(validateRequest({id,format:'mp4',quality:'360',authorized:true},new Set()).id,id);
+ assert.throws(()=>validateRequest({id,format:'mp3',quality:'192',authorized:false},new Set()));
+});

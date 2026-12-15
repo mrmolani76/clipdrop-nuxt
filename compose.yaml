@@ -1,0 +1,39 @@
+services:
+  web:
+    build: .
+    init: true
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NUXT_DOWNLOAD_WORKER_URL: http://download:8080
+    depends_on:
+      download:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+  download:
+    build: ./download-server
+    init: true
+    environment:
+      APPROVED_VIDEO_IDS: "${APPROVED_VIDEO_IDS:-}"
+      HOME: /tmp
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp:rw,size=350m,mode=1777
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped

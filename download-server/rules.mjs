@@ -3,8 +3,8 @@ const fail=(status,message)=>{const e=Error(message);e.status=status;throw e};
 export function validateRequest(data,approved){
   if(!data||typeof data!=='object'||typeof data.id!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(data.id))fail(400,'Invalid video ID.');
   if(data.authorized!==true)fail(400,'Authorization confirmation required.');
-  if(!approved.has(data.id))fail(403,'This video is not approved for downloading on this server.');
-  const options={mp3:['128','192','320'],mp4:['original','720','480']};
+  if(approved.size && !approved.has(data.id))fail(403,'This video is not approved for downloading on this server.');
+  const options={mp3:['128','192','320'],mp4:['original','720','480','360']};
   if(!Object.hasOwn(options,data.format)||!options[data.format].includes(data.quality))fail(400,'Invalid format or quality.');
   return {id:data.id,format:data.format,quality:data.quality};
 }
