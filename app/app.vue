@@ -8,7 +8,7 @@ const youtubeAction = ref('download')
 function normalizeSource() {
   if (mode.value === 'direct' && youtubeId(url.value)) mode.value = 'youtube'
 }
-function sourceChanged() { clearResult(); normalizeSource() }
+function sourceChanged() { clearResult(); allowed.value = false; normalizeSource() }
 const qualities = computed(() => mode.value === 'youtube' ? (format.value === 'mp3' ? [{value:'128',label:'128 kbps'},{value:'192',label:'192 kbps'},{value:'320',label:'320 kbps'}] : [{value:'720',label:'720p'},{value:'480',label:'480p'},{value:'360',label:'360p'}]) : format.value === 'mp4' ? [{ value:'original', label:'Original resolution' }, { value:'720', label:'Up to 720p' }, { value:'480', label:'Up to 480p' }] : [{value:'128',label:'128 kbps'},{value:'192',label:'192 kbps'},{value:'320',label:'320 kbps'}])
 watch(qualities, options => { if (!options.some(q=>q.value===quality.value)) quality.value=options[0].value }, { immediate:true, flush:'sync' })
 let ffmpeg = null
@@ -16,7 +16,7 @@ let controller = null
 function clearResult() { if (result.value?.href?.startsWith('blob:')) URL.revokeObjectURL(result.value.href); result.value = null; error.value = ''; preview.value = null; stage.value = ''; progress.value = 0 }
 function switchMode(id) { if (busy.value) return; clearResult(); mode.value = id; url.value = ''; file.value = null; allowed.value = false }
 function selectFormat(f) { if (busy.value) return; clearResult(); format.value = f; quality.value = mode.value === 'youtube' ? (f==='mp4'?'720':'192') : (f === 'mp4' ? 'original' : '192') }
-function pickFile(f) { if (busy.value) return; clearResult(); file.value = f || null }
+function pickFile(f) { if (busy.value) return; clearResult(); allowed.value = false; file.value = f || null }
 async function paste() { try { url.value = await navigator.clipboard.readText(); sourceChanged() } catch { error.value = 'Clipboard not available. Paste with Ctrl+V.' } }
 async function fetchMedia(u, signal) {
   const res = await fetch(u.href, { credentials:'omit', signal })
@@ -44,7 +44,7 @@ async function submit() {
     if (!allowed.value) { error.value = 'Confirm that downloading this video is authorized.'; return }
     busy.value = true; controller = new AbortController()
     const signal = controller.signal
-    stage.value = 'Downloading and converting on your computer…'
+    stage.value = 'Downloading and converting on your computer (please wait for processing)…'
     try {
       const res = await fetch('/api/download', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id,format:format.value,quality:quality.value,authorized:true}), signal })
       if (!res.ok) {
@@ -54,8 +54,8 @@ async function submit() {
       const type = format.value==='mp3'?'audio/mpeg':'video/mp4'
       if (!(res.headers.get('content-type')||'').startsWith(type)) throw new Error('Unexpected download response.')
       const total = Number(res.headers.get('content-length'))
-      if (total > maxBytes || !res.body) throw new Error('Output is too large or unavailable.')
-      stage.value = 'Receiving converted file…'
+      if (!Number.isSafeInteger(total) || total <= 0 || total > maxBytes || !res.body) throw new Error('Output is too large or unavailable.')
+      stage.value = 'Receiving converted file (transfer progress)…'
       const reader=res.body.getReader(), chunks=[]; let received=0
       try {
         while(true) {
@@ -67,7 +67,7 @@ async function submit() {
           if(total>0)progress.value=Math.min(99,Math.round(received/total*100))
         }
       } finally {reader.releaseLock()}
-      if(!received)throw new Error('Empty download.')
+      if(!received || (total > 0 && received !== total))throw new Error('Incomplete media transfer.')
       const blob=new Blob(chunks,{type})
       result.value={href:URL.createObjectURL(blob),name:'youtube-'+id+'.'+format.value,size:(blob.size/1048576).toFixed(2)}
       progress.value=100;stage.value='Ready to download'
@@ -97,7 +97,8 @@ async function submit() {
     const status = await active.exec(outputArgs(format.value, quality.value))
     if (status !== 0) throw new Error('Conversion failed. Check that the source contains the required video or audio track.')
     const bytes = await active.readFile('output.' + format.value)
-    if (typeof bytes === 'string' || !bytes.length) throw new Error('No output was produced.')
+    if (signal.aborted) throw new Error('Cancelled.')
+    if (typeof bytes === 'string' || !bytes.length || bytes.length > maxBytes) throw new Error('Output is empty or exceeds 100 MB.')
     const output = new Blob([bytes.slice().buffer], {type:format.value === 'mp4' ? 'video/mp4' : 'audio/mpeg'})
     result.value = { href: URL.createObjectURL(output), name: (name.replace(/\.[^.]+$/, '').replace(/[^\w.-]/g,'_').slice(0,100) || 'media') + '.' + format.value, size: (output.size/1048576).toFixed(2) }
     progress.value = 100; stage.value = 'Ready to download'
@@ -127,7 +128,7 @@ onBeforeUnmount(() => { cancel(); if (result.value?.href?.startsWith('blob:')) U
           <button class="primary" :disabled="busy" type="submit">{{busy ? 'Processing…' : mode==='youtube' && youtubeAction==='preview' ? 'Find video' : (mode==='youtube'?'Download ':'Convert to ')+format.toUpperCase()}} <span>→</span></button>
           <p class="helper">{{mode==='youtube' ? (youtubeAction==='preview'?'Preview public YouTube videos.':'Only download authorized videos. Processing runs locally; no API credits required.') : 'Private processing · Your media is never uploaded to our server.'}}</p>
         </form>
-        <div v-if="stage" class="status" role="status"><div>{{stage}} <span v-if="mode!=='youtube' || progress>0">{{progress}}%</span ><//div><progress v-if="mode!=='youtube' || youtubeAction==='download'" :value="mode==='youtube' && busy && progress===0 ? undefined : progress" max="100"></progress><button v-if="busy && (mode!=='youtube' || youtubeAction==='download')" class="secondary" @click="cancel">Cancel</button></div>
+        <div v-if="stage" class="status" role="status"><div>{{stage}} <span v-if="mode!=='youtube' || progress>0">{{progress}}%</span></div><progress v-if="mode!=='youtube' || youtubeAction==='download'" :value="mode==='youtube' && busy && progress===0 ? undefined : progress" max="100"></progress><button v-if="busy && (mode!=='youtube' || youtubeAction==='download')" class="secondary" @click="cancel">Cancel</button></div>
         <div v-if="error" class="error" role="alert">{{error}}</div>
         <article v-if="preview" class="preview"><img :src="preview.thumbnail" alt="Video thumbnail"><div><strong>{{preview.title}}</strong><p>{{preview.author}}</p><a :href="preview.watchUrl" target="_blank" rel="noopener noreferrer">Watch video ↗</a><a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio ↗</a><button class="secondary" @click="switchMode('local')">Convert my downloaded file</button></div></article>
         <div v-if="result" class="download"><div><strong>{{result.name}}</strong><small>{{result.size ? result.size + (result.remote ? '' : ' MB') + ' · ' : ''}}{{result.quality ? result.quality + ' · ' : ''}}Ready</small></div><a :href="result.href" :download="result.remote ? undefined : result.name" :target="result.remote ? '_blank' : undefined" rel="noopener noreferrer">↓ Download</a></div>

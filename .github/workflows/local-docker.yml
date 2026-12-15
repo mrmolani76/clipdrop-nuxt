@@ -1,0 +1,27 @@
+name: Local Docker checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm test
+      - run: docker compose config
+      - run: docker compose up -d --build --wait
+      - name: Check local website and API validation
+        run: |
+          curl --fail --retry 15 --retry-connrefused http://localhost:3000/
+          status=$(curl -s -o /tmp/clipdrop-error.json -w '%{http_code}' -H 'Content-Type: application/json' -d '{"id":"invalid","format":"mp3","quality":"192","authorized":true}' http://localhost:3000/api/download)
+          test "$status" = 400
+      - if: always()
+        run: docker compose logs && docker compose down

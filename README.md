@@ -29,3 +29,6 @@ docker compose up -d
 
 ## Verification
 `npm test` runs URL, output argument, and worker validation tests. Build and run Docker Compose to test a short authorized source in both formats. The actual Docker build and live media download were not verified in the editing environment. The old Vercel configuration remains usable for preview and browser conversion, but the local download endpoint is disabled there without a local worker. Do not publish the local worker.
+
+## Troubleshooting and automated checks
+The processing stage is indeterminate until the worker finishes; the percentage measures the subsequent media transfer, not conversion completion. For source failures use `docker compose logs download`; the worker retains a bounded diagnostic stderr excerpt in local logs. `npm test` also checks the Vue status markup and exercises the worker over HTTP using a fake downloader (no YouTube network request). GitHub Actions builds the app and exercises the Docker service health and invalid-input path. Actual authorized media retrieval still requires a manual test. The repository does not yet contain a generated npm lockfile; generate and commit it using `npm install --package-lock-only` in a network-enabled environment, then switch to npm ci. 

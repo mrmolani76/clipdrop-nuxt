@@ -8,12 +8,20 @@ export default defineEventHandler(async event => {
   const origin=getRequestHeader(event,'origin')
   if(!allowedHosts.has(host)||(origin && origin!=='http://'+host))throw createError({statusCode:403,statusMessage:'Downloads are available only on the local computer.'})
   if(!/^application\/json(?:;|$)/i.test(getRequestHeader(event,'content-type')||''))throw createError({statusCode:415,statusMessage:'JSON required.'})
-  const raw=await readRawBody(event)
-  if(!raw||Buffer.byteLength(raw)>4096)throw createError({statusCode:400,statusMessage:'Invalid download request.'})
+  const declared=Number(getRequestHeader(event,'content-length')||0)
+  if(declared>4096)throw createError({statusCode:413,statusMessage:'Request too large.'})
+  const chunks=[];let bytes=0
+  for await(const chunk of event.node.req){
+    bytes+=chunk.length
+    if(bytes>4096)throw createError({statusCode:413,statusMessage:'Request too large.'})
+    chunks.push(chunk)
+  }
+  const raw=Buffer.concat(chunks)
+  if(!raw.length)throw createError({statusCode:400,statusMessage:'Invalid download request.'})
   const controller=new AbortController()
-  const close=()=>controller.abort()
+  const close=()=>{if(!event.node.res.writableFinished)controller.abort()}
   event.node.res.once('close',close)
-  const timer=setTimeout(close,210000)
+  const timer=setTimeout(()=>controller.abort(),210000)
   const cleanup=()=>{clearTimeout(timer);event.node.res.removeListener('close',close)}
   try {
     let res

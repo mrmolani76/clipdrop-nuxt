@@ -28,14 +28,15 @@ async function body(req) {
 function run(args, signal) {
   return new Promise((resolve,reject)=>{
     if (signal.aborted) return reject(Error('Cancelled.'));
-    const child = spawn('yt-dlp', args, { detached:true, stdio:['ignore','ignore','ignore'] });
-    let stopped=false;
+    const child = spawn('yt-dlp', args, { detached:true, stdio:['ignore','ignore','pipe'] });
+    let stopped=false, stderr='';
+    child.stderr.on('data', chunk=>{stderr=(stderr+chunk.toString()).slice(-4096)});
     const kill=()=>{ stopped=true; if(child.pid) { try { process.kill(-child.pid,'SIGKILL'); } catch {} } };
     const timer=setTimeout(kill,180000);
     signal.addEventListener('abort',kill,{once:true});
     function clean(){clearTimeout(timer);signal.removeEventListener('abort',kill)}
     child.once('error',e=>{clean();reject(e)});
-    child.once('close',code=>{clean(); if(code===0&&!stopped)resolve();else reject(Error('Source unavailable, restricted, too large, or processing timed out.'))});
+    child.once('close',code=>{clean(); if(code===0&&!stopped)resolve();else { if(stderr) console.error('yt-dlp:',stderr.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'')); reject(Error(stopped?'Processing cancelled or timed out.':'yt-dlp failed (exit '+code+'). Check worker logs.')); }});
   });
 }
 const server=http.createServer(async(req,res)=>{
@@ -51,12 +52,13 @@ const server=http.createServer(async(req,res)=>{
   if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return json(res,415,{error:'JSON required.'});
   if(busy||Date.now()-lastStart<5000)return json(res,429,{error:'Server busy. Try again shortly.'});
   busy=true; const controller=new AbortController(); let dir;
-  res.on('close',()=>controller.abort());
+  res.on('close',()=>{if(!res.writableFinished)controller.abort()});
   try {
     const data=await body(req);
     const input=validateRequest(data,approved);
     lastStart=Date.now();
     dir=await mkdtemp(join(tmpdir(),'clipdrop-'));
+    if(controller.signal.aborted)return;
     await run(downloadArgs(input,dir),controller.signal);
     const path=join(dir,'media.'+input.format);
     const info=await stat(path);
