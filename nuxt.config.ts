@@ -1,5 +1,5 @@
 export default defineNuxtConfig({
-  runtimeConfig: { public: { downloadApiBase: '' } },
+  runtimeConfig: { tunelioApiKey: '', approvedVideoIds: '' },
   devtools: { enabled: false },
   css: ['~/assets/css/main.css'],
   vite: { optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] } },
