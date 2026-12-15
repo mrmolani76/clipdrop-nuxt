@@ -1,0 +1,9 @@
+{
+  "name": "clipdrop-nuxt",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "22.x" },
+  "scripts": { "dev": "node scripts/copy-core.mjs && nuxt dev", "build": "node scripts/copy-core.mjs && nuxt build", "preview": "nuxt preview", "test": "node --test" },
+  "dependencies": { "nuxt": "^4.2.1", "vue": "^3.5.0", "@ffmpeg/ffmpeg": "0.12.15", "@ffmpeg/core": "0.12.10" }
+}
