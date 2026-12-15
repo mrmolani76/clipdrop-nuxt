@@ -3,7 +3,7 @@ export function validateDownload(input, approvedIds) {
   if(!input || typeof input.id!=='string' || !/^[A-Za-z0-9_-]{11}$/.test(input.id)) fail(400,'Invalid video ID.')
   if(input.authorized!==true) fail(400,'Confirm that downloading this video is authorized.')
   const approved=new Set(String(approvedIds || '').split(',').map(s=>s.trim()).filter(Boolean))
-  if(!approved.has(input.id)) fail(403,'This video is not approved for downloading on this site.')
+  if(approved.size && !approved.has(input.id)) fail(403,'This video is not approved for downloading on this site.')
   if(input.format==='mp3' && input.quality==='mp3') return {url:'https://www.youtube.com/watch?v='+input.id,quality:'mp3'}
   if(input.format==='mp4' && ['360','480','720'].includes(input.quality)) return {url:'https://www.youtube.com/watch?v='+input.id,quality:input.quality+'p'}
   fail(400,'Invalid output format or quality.')
