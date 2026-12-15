@@ -1,4 +1,5 @@
 export default defineNuxtConfig({
+  runtimeConfig: { public: { downloadApiBase: '' } },
   devtools: { enabled: false },
   css: ['~/assets/css/main.css'],
   vite: { optimizeDeps: { exclude: ['@ffmpeg/ffmpeg'] } },
